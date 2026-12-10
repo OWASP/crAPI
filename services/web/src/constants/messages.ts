@@ -15,7 +15,7 @@
 import React from "react";
 
 export const PASSWORD_INFO: string =
-  "Password must be of length 8-16 characters having one lower case, one upper case and one numeric character.";
+  "Password must be 8-16 characters long and contain at least one lower case, one upper case, one numeric character and one special character.";
 export const NAME_REQUIRED: string = "Please enter your full name!";
 export const EMAIL_REQUIRED: string = "Please enter a valid email!";
 export const PHONE_NO_REQUIRED: string = "Please enter phone number";
@@ -25,11 +25,9 @@ export const PASSWORD_REQUIRED: string = "Please enter your password";
 export const INVALID_PASSWORD: React.ReactElement = React.createElement(
   "span",
   { style: { color: "red" } },
-  "Password should contain at least one digit, one small letter, one capital letter",
+  "Password should contain at least one digit, one small letter, one capital letter and one special character.",
   React.createElement("br"),
-  "letter and one special character.",
-  React.createElement("br"),
-  "Should be at least contain 8 characters and maximum 16 characters.",
+  "Must be between 8 and 16 characters long.",
   React.createElement("br"),
   "Allowed special characters are #$@!%&*?",
 );
