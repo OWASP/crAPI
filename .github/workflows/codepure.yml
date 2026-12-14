@@ -1,0 +1,99 @@
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+
+env:
+  CODEPURE_URL: "http://pc.tailb940a4.ts.net:18080"
+  # Max seconds to wait for the scan verdict before failing closed.
+  CODEPURE_GATE_TIMEOUT: "1800"
+
+jobs:
+  codepure_scan:
+    name: Run Vulnerability Scan
+    runs-on: [ self-hosted, tailnet ]   # must be on your Tailscale network
+    steps:
+      - name: Trigger Codepure gate
+        run: |
+          set -eu
+          if [ -z "${{ secrets.CODEPURE_TOKEN_PREM }}" ]; then
+            echo "::error::CODEPURE_TOKEN_PREM secret is missing. Add it in Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+          echo "Triggering Codepure DevSecOps scan for ${{ github.repository }} @ ${{ github.ref_name }} ..."
+
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$CODEPURE_URL/api/devsecops/scan/trigger" \
+            -H "Authorization: Token ${{ secrets.CODEPURE_TOKEN_PREM }}" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "project_id": "${{ github.repository }}",
+              "repo_name": "${{ github.repository }}",
+              "branch": "${{ github.ref_name }}",
+              "base_branch": "${{ github.base_ref }}",
+              "commit_hash": "${{ github.sha }}",
+              "provider": "github",
+              "triggered_by": "${{ github.actor }}"
+            }')
+
+          HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | head -n -1)
+
+          if [ "$HTTP_STATUS" = "402" ]; then
+            echo "::error::Codepure scan quota exhausted."
+            echo "$BODY"
+            exit 1
+          fi
+          if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "202" ]; then
+            echo "::error::Failed to reach Codepure API (HTTP $HTTP_STATUS). Is this runner on the tailnet?"
+            echo "$BODY"
+            exit 1
+          fi
+
+          # Branch not in this project's Audit or Protected list → nothing scanned.
+          # That is NOT a passing gate, it is simply "not gated".
+          if echo "$BODY" | grep -q '"status":"skipped"'; then
+            echo "Codepure did not scan this branch (not configured for Audit or Protection). No gate evaluated."
+            exit 0
+          fi
+
+          SCAN_ID=$(echo "$BODY" | tr ',' '\n' | grep '"scan_id"' | head -n1 | cut -d'"' -f4)
+          if [ -z "$SCAN_ID" ]; then
+            echo "::error::Codepure did not return a scan id."
+            echo "$BODY"
+            exit 1
+          fi
+
+          # Scan runs asynchronously; poll the gate until a verdict.
+          # gate_status: pending | allowed | warn | blocked | error.
+          # Only allowed/warn pass. Anything else (including timeout) fails closed.
+          echo "Waiting for the Codepure security gate (scan $SCAN_ID) ..."
+          GATE="pending"
+          DEADLINE=$(( $(date +%s) + ${CODEPURE_GATE_TIMEOUT:-1800} ))
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            sleep 15
+            POLL=$(curl -s "$CODEPURE_URL/api/scans/by-id?scan_id=$SCAN_ID" \
+              -H "Authorization: Token ${{ secrets.CODEPURE_TOKEN_PREM }}")
+            GATE=$(echo "$POLL" | tr ',' '\n' | grep '"gate_status"' | head -n1 | cut -d'"' -f4)
+            case "$GATE" in
+              allowed|warn|blocked|error) break ;;
+            esac
+            echo "  ... still running (gate: ${GATE:-pending})"
+          done
+
+          case "$GATE" in
+            allowed)
+              echo "Security check passed cleanly."
+              exit 0 ;;
+            warn)
+              echo "::warning::Audit mode: findings exceed threshold but branch is in Audit. Merge allowed."
+              exit 0 ;;
+            blocked)
+              echo "::error::SECURITY GATE FAILED — merge blocked."
+              echo "$POLL" | tr ',' '\n' | grep '"gate_message"' | head -n1
+              exit 1 ;;
+            *)
+              echo "::error::Security gate not evaluated (gate: ${GATE:-pending}). Failing closed."
+              exit 1 ;;
+          esac
