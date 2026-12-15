@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-// Validation regexp
+// Validation PVP
 export const NUMBERSVALIDATION: RegExp = /^\d+$/;
 export const MATCH_ANYTHING: RegExp = /.*?/;
 export const EMAIL_VALIDATION: RegExp =
