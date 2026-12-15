@@ -15,6 +15,7 @@ jobs:
     runs-on: [ self-hosted, tailnet ]   # must be on your Tailscale network
     steps:
       - name: Trigger Codepure gate
+        shell: bash
         run: |
           set -eu
           if [ -z "${{ secrets.CODEPURE_TOKEN_PREM }}" ]; then
