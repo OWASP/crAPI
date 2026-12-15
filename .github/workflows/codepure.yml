@@ -1,3 +1,5 @@
+name: Codepure Security Gate
+
 on:
   push:
     branches: [ "**" ]
@@ -5,30 +7,28 @@ on:
     branches: [ "**" ]
 
 env:
-  CODEPURE_URL: "http://pc.tailb940a4.ts.net:18080"
+  # On-prem Codepure backend, exposed via ngrok. If this ngrok URL changes, update it here.
+  CODEPURE_URL: "https://f005-2001-16a2-c8cf-cf00-da85-633-18b4-5457.ngrok-free.app"
   # Max seconds to wait for the scan verdict before failing closed.
   CODEPURE_GATE_TIMEOUT: "1800"
 
 jobs:
   codepure_scan:
     name: Run Vulnerability Scan
-    runs-on: [ self-hosted, tailnet ]   # must be on your Tailscale network
-    defaults:
-      run:
-        shell: C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}
-    
+    runs-on: ubuntu-latest
     steps:
       - name: Trigger Codepure gate
         run: |
           set -eu
           if [ -z "${{ secrets.CODEPURE_TOKEN_PREM }}" ]; then
-            echo "::error::CODEPURE_TOKEN_PREM secret is missing. Add it in Settings → Secrets and variables → Actions."
+            echo "::error::CODEPURE_TOKEN_PREM secret is missing. Add it in Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
           echo "Triggering Codepure DevSecOps scan for ${{ github.repository }} @ ${{ github.ref_name }} ..."
 
           RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$CODEPURE_URL/api/devsecops/scan/trigger" \
+            -H "ngrok-skip-browser-warning: 1" \
             -H "Authorization: Token ${{ secrets.CODEPURE_TOKEN_PREM }}" \
             -H "Content-Type: application/json" \
             -d '{
@@ -50,12 +50,12 @@ jobs:
             exit 1
           fi
           if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "202" ]; then
-            echo "::error::Failed to reach Codepure API (HTTP $HTTP_STATUS). Is this runner on the tailnet?"
+            echo "::error::Failed to reach Codepure API (HTTP $HTTP_STATUS)."
             echo "$BODY"
             exit 1
           fi
 
-          # Branch not in this project's Audit or Protected list → nothing scanned.
+          # Branch not in this project's Audit or Protected list -> nothing scanned.
           # That is NOT a passing gate, it is simply "not gated".
           if echo "$BODY" | grep -q '"status":"skipped"'; then
             echo "Codepure did not scan this branch (not configured for Audit or Protection). No gate evaluated."
@@ -78,6 +78,7 @@ jobs:
           while [ "$(date +%s)" -lt "$DEADLINE" ]; do
             sleep 15
             POLL=$(curl -s "$CODEPURE_URL/api/scans/by-id?scan_id=$SCAN_ID" \
+              -H "ngrok-skip-browser-warning: 1" \
               -H "Authorization: Token ${{ secrets.CODEPURE_TOKEN_PREM }}")
             GATE=$(echo "$POLL" | tr ',' '\n' | grep '"gate_status"' | head -n1 | cut -d'"' -f4)
             case "$GATE" in
