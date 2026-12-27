@@ -18,6 +18,7 @@ import com.crapi.constant.UserMessage;
 import com.crapi.entity.ProfileVideo;
 import com.crapi.entity.User;
 import com.crapi.entity.UserDetails;
+import com.crapi.enums.ERole;
 import com.crapi.exception.CRAPIExceptionHandler;
 import com.crapi.exception.IOExceptionHandler;
 import com.crapi.model.CRAPIResponse;
@@ -26,16 +27,14 @@ import com.crapi.repository.ProfileVideoRepository;
 import com.crapi.repository.UserDetailsRepository;
 import com.crapi.service.ProfileService;
 import com.crapi.service.UserService;
-import com.crapi.utils.BashCommand;
 import com.crapi.utils.ProfileValidator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.transaction.Transactional;
 import java.io.IOException;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -46,12 +45,6 @@ public class ProfileServiceImpl implements ProfileService {
   @Autowired UserService userService;
   @Autowired ProfileVideoRepository profileVideoRepository;
   @Autowired UserDetailsRepository userDetailsRepository;
-
-  @Value("${app.enable_shell_injection}")
-  private boolean enable_shell_injection;
-
-  @Value("${app.service.name}")
-  private String serviceName;
 
   /**
    * @param file profile image
@@ -125,7 +118,7 @@ public class ProfileServiceImpl implements ProfileService {
     user = userService.getUserFromToken(request);
     profileVideo = profileVideoRepository.findByUser_id(user.getId());
     if (profileVideo != null) {
-      if (profileVideo.getId() == videoId) {
+      if (Objects.equals(profileVideo.getId(), videoId)) {
         return profileVideo;
       }
     }
@@ -139,12 +132,13 @@ public class ProfileServiceImpl implements ProfileService {
    */
   @Transactional
   @Override
-  public ProfileVideo updateProfileVideo(VideoForm videoForm, HttpServletRequest request) {
+  public ProfileVideo updateProfileVideo(
+      Long videoId, VideoForm videoForm, HttpServletRequest request) {
     User user;
     ProfileVideo profileVideo;
     user = userService.getUserFromToken(request);
     profileVideo = profileVideoRepository.findByUser_id(user.getId());
-    if (profileVideo != null) {
+    if (profileVideo != null && Objects.equals(profileVideo.getId(), videoId)) {
       profileVideo.setVideo_name(videoForm.getVideoName());
       profileVideo.setConversion_params(
           (videoForm.getConversion_params() != null
@@ -164,10 +158,9 @@ public class ProfileServiceImpl implements ProfileService {
   @Transactional
   @Override
   public CRAPIResponse deleteProfileVideo(Long videoId, HttpServletRequest request) {
-    Optional<ProfileVideo> optionalProfileVideo;
-    ProfileVideo profileVideo;
-    optionalProfileVideo = profileVideoRepository.findById(videoId);
-    if (optionalProfileVideo.isPresent()) {
+    User user = userService.getUserFromToken(request);
+    ProfileVideo profileVideo = profileVideoRepository.findByUser_id(user.getId());
+    if (profileVideo != null && Objects.equals(profileVideo.getId(), videoId)) {
       return new CRAPIResponse(UserMessage.THIS_IS_ADMIN_FUNCTION, 403);
     }
     throw new CRAPIExceptionHandler(UserMessage.SORRY_DIDNT_GET_PROFILE, 404);
@@ -181,14 +174,13 @@ public class ProfileServiceImpl implements ProfileService {
   @Transactional
   @Override
   public CRAPIResponse deleteAdminProfileVideo(Long videoId, HttpServletRequest request) {
-    Optional<ProfileVideo> optionalProfileVideo;
-    ProfileVideo profileVideo;
-    optionalProfileVideo = profileVideoRepository.findById(videoId);
     User user = userService.getUserFromToken(request);
+    if (user.getRole() != ERole.ROLE_ADMIN) {
+      return new CRAPIResponse(UserMessage.THIS_IS_ADMIN_FUNCTION, 403);
+    }
+    Optional<ProfileVideo> optionalProfileVideo = profileVideoRepository.findById(videoId);
     if (optionalProfileVideo.isPresent()) {
-      profileVideo = optionalProfileVideo.get();
-      profileVideo.setUser(null);
-      profileVideoRepository.delete(profileVideo);
+      profileVideoRepository.delete(optionalProfileVideo.get());
       return new CRAPIResponse(UserMessage.VIDEO_DELETED_SUCCESS_MESSAGE, 200);
     }
     throw new CRAPIExceptionHandler(UserMessage.SORRY_DIDNT_GET_PROFILE, 404);
@@ -202,56 +194,22 @@ public class ProfileServiceImpl implements ProfileService {
   @Transactional
   @Override
   public CRAPIResponse convertVideo(Long videoId, HttpServletRequest request) {
-    BashCommand conversionShell = new BashCommand();
-    ProfileVideo profileVideo;
-    String host = request.getHeader(HttpHeaders.HOST);
     String xForwardedHost = request.getHeader("x-forwarded-host");
-    String scheme = request.getHeader("x-forwarded-proto");
-    if (scheme == null) {
-      scheme = request.getScheme();
+    if (xForwardedHost != null) {
+      return new CRAPIResponse(UserMessage.CONVERT_VIDEO_INTERNAL_USE_ONLY, 403);
     }
-    log.debug(
-        "Convert video {}, host: {}, xForwardedHost: {}, scheme: {}",
-        videoId,
-        host,
-        xForwardedHost,
-        scheme);
-    try {
-      if (xForwardedHost == null) {
-        if (videoId != null && videoId > 0) {
-          Optional<ProfileVideo> optionalProfileVideo = profileVideoRepository.findById(videoId);
-          if (optionalProfileVideo.isPresent() && !enable_shell_injection) {
-            profileVideo = optionalProfileVideo.get();
-            if (ProfileValidator.checkContains(profileVideo.getConversion_params())) {
-              return new CRAPIResponse(UserMessage.CONVERSION_VIDEO_OK, 200);
-            } else if (profileVideo.getConversion_params().equalsIgnoreCase("-v codec h264")) {
-              return new CRAPIResponse(UserMessage.CONVERT_VIDEO_BASH_COMMAND_TRIGGERED, 200);
-            } else if (!profileVideo.getConversion_params().equalsIgnoreCase("-v codec h264")) {
-              if (ProfileValidator.checkSpecialCharacter(profileVideo.getConversion_params())) {
-                return new CRAPIResponse(UserMessage.CONVERT_VIDEO_INTERNAL_ERROR, 500);
-              }
-              return new CRAPIResponse(UserMessage.YOU_WON_THE_GAME, 200);
-            }
-            return new CRAPIResponse(UserMessage.CONVERT_VIDEO_INTERNAL_ERROR, 500);
-          } else if (optionalProfileVideo.isPresent()
-              && enable_shell_injection
-              && optionalProfileVideo.get().getConversion_params() != null) {
-            profileVideo = optionalProfileVideo.get();
-            String conversionCommand =
-                String.format(
-                    "convertVideo -i %s %s",
-                    profileVideo.getVideo_name(), profileVideo.getConversion_params());
-            return new CRAPIResponse(conversionShell.executeBashCommand(conversionCommand), 200);
-          }
-          return new CRAPIResponse(UserMessage.CONVERT_VIDEO_INTERNAL_ERROR, 500);
-        }
-        return new CRAPIResponse(UserMessage.CONVERT_VIDEO_PARAM_IS_MISSING, 400);
-      } else {
-        return new CRAPIResponse(UserMessage.CONVERT_VIDEO_INTERNAL_USE_ONLY, 403);
-      }
-    } catch (IOException exception) {
-      log.error("unable to convert video -> Message: %d ", exception);
-      throw new IOExceptionHandler(ProfileServiceImpl.class, UserMessage.ERROR);
+    if (videoId == null || videoId <= 0) {
+      return new CRAPIResponse(UserMessage.CONVERT_VIDEO_PARAM_IS_MISSING, 400);
     }
+
+    User user = userService.getUserFromToken(request);
+    ProfileVideo profileVideo = profileVideoRepository.findByUser_id(user.getId());
+    if (profileVideo == null || !Objects.equals(profileVideo.getId(), videoId)) {
+      return new CRAPIResponse(UserMessage.VIDEO_NOT_FOUND, 404);
+    }
+    if (!"-v codec h264".equals(profileVideo.getConversion_params())) {
+      return new CRAPIResponse(UserMessage.VIDEO_CONVERSION_UNSUPPORTED, 400);
+    }
+    return new CRAPIResponse(UserMessage.VIDEO_CONVERSION_ACCEPTED, 200);
   }
 }

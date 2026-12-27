@@ -16,35 +16,38 @@
 contains all the views related to Mechanic
 """
 import os
-import bcrypt
 import re
 from urllib.parse import unquote
-from django.template.loader import get_template
-from xhtml2pdf import pisa
-from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
-from django.urls import reverse
-from rest_framework import status
-from rest_framework.response import Response
-from rest_framework.views import APIView
+
+import bcrypt
+from crapi.user.models import User, UserDetails, Vehicle
+from crapi_site import settings
 from django.db import models
 from django.http import FileResponse
-from crapi_site import settings
-from utils.jwt import jwt_auth_required
+from django.template.loader import get_template
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.pagination import LimitOffsetPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from utils import messages
-from crapi.user.models import User, Vehicle, UserDetails
+from utils.jwt import jwt_auth_required
 from utils.logging import log_error
-from .models import Mechanic, ServiceRequest, ServiceComment
+from xhtml2pdf import pisa
+
+from .models import Mechanic, ServiceComment, ServiceRequest
 from .serializers import (
     MechanicSerializer,
     MechanicServiceRequestSerializer,
     ReceiveReportSerializer,
-    SignUpSerializer,
-    ServiceRequestStatusUpdateSerializer,
     ServiceCommentCreateSerializer,
     ServiceCommentViewSerializer,
+    ServiceRequestStatusUpdateSerializer,
+    SignUpSerializer,
 )
-from rest_framework.pagination import LimitOffsetPagination
+
 
 class SignUpView(APIView):
     """
@@ -220,7 +223,7 @@ class GetReportView(APIView):
             service request object and 200 status if no error
             message and corresponding status if error
         """
-        report_id = request.GET["report_id"]
+        report_id = request.GET.get("report_id")
         if not report_id:
             return Response(
                 {"message": messages.REPORT_ID_MISSING},
@@ -232,11 +235,22 @@ class GetReportView(APIView):
                 {"message": messages.INVALID_REPORT_ID},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        service_request = ServiceRequest.objects.filter(id=report_id).first()
+        service_request = ServiceRequest.objects.select_related(
+            "vehicle", "mechanic__user"
+        ).filter(id=report_id).first()
         if not service_request:
             return Response(
                 {"message": messages.REPORT_DOES_NOT_EXIST},
-                status=status.HTTP_400_BAD_REQUEST,
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if (
+            user.role != User.ROLE_CHOICES.ADMIN
+            and service_request.vehicle.owner_id != user.id
+            and service_request.mechanic.user_id != user.id
+        ):
+            return Response(
+                {"message": messages.REPORT_DOES_NOT_EXIST},
+                status=status.HTTP_404_NOT_FOUND,
             )
         serializer = MechanicServiceRequestSerializer(service_request)
         response_data = dict(serializer.data)

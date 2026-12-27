@@ -13,26 +13,24 @@
 """
 contains all the test cases related to shop management
 """
+import json
+import logging
 from unittest.mock import patch
 
+import bcrypt
+from crapi.user.models import User, UserDetails
+from crapi_site import settings
 from django.db import connection
+from django.test import Client, TestCase
+from django.utils import timezone
+from utils import messages
 from utils.mock_methods import (
     get_sample_admin_user,
-    get_sample_user_data,
     get_sample_users,
     mock_jwt_auth_required,
 )
 
 patch("utils.jwt.jwt_auth_required", mock_jwt_auth_required).start()
-
-import logging
-import bcrypt
-import json
-from django.test import TestCase, Client
-from django.utils import timezone
-from utils import messages
-from crapi_site import settings
-from crapi.user.models import User, UserDetails
 
 logger = logging.getLogger("UserTest")
 MAX_USER_COUNT = 40
@@ -134,9 +132,18 @@ class UserDetailsTestCase(TestCase):
         response = self.client.get(
             "/workshop/api/management/users/all?limit=a&offset=-1", **self.auth_headers
         )
+        self.assertEqual(response.status_code, 400)
+
+    def test_requested_limit_is_capped_at_configured_maximum(self):
+        self.setup_database()
+        with patch("crapi.user.views.settings.MAX_LIMIT", 20):
+            response = self.client.get(
+                "/workshop/api/management/users/all?limit=21&offset=0",
+                **self.auth_headers,
+            )
+
         self.assertEqual(response.status_code, 200)
-        response_data = json.loads(response.content)
-        self.assertEqual(len(response_data["users"]), all_users_length)
+        self.assertEqual(len(response.json()["users"]), 20)
 
     def test_bad_get_api_management_users_all(self):
         """
@@ -145,3 +152,22 @@ class UserDetailsTestCase(TestCase):
         """
         response = self.client.get("/workshop/api/management/users/all")
         self.assertEqual(response.status_code, 401)
+        response = self.client.get(
+            "/workshop/api/management/users/all?limit=a&offset=-1",
+            **self.auth_headers,
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_non_admin_cannot_get_api_management_users_all(self):
+        user = User.objects.create(
+            email='regular-user@crapi.test',
+            password='test-password',
+            role=User.ROLE_CHOICES.USER,
+            created_on=timezone.now()
+        )
+        headers = {'HTTP_AUTHORIZATION': 'Bearer ' + user.email}
+
+        response = self.client.get('/workshop/api/management/users/all', **headers)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()['message'], messages.RESTRICTED)

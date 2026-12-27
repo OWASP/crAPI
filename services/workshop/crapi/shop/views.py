@@ -17,30 +17,31 @@ contains views related to Shop APIs
 """
 import logging
 import uuid
+
+import requests
+from crapi.shop.models import AppliedCoupon, Coupon, Order, Product
+from crapi.shop.serializers import (
+    CouponSerializer,
+    OrderSerializer,
+    ProductQuantitySerializer,
+    ProductSerializer,
+)
+from crapi.user.models import UserDetails
+from crapi.user.serializers import UserSerializer
+from crapi_site import settings
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
-from django.utils import timezone
 from django.http import FileResponse
 from django.urls import reverse
-import requests
-from crapi_site import settings
+from django.utils import timezone
 from rest_framework import status
+from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from utils.helper import basic_auth
-from crapi.shop.serializers import (
-    OrderSerializer,
-    ProductSerializer,
-    CouponSerializer,
-    ProductQuantitySerializer,
-)
-from crapi.user.serializers import UserSerializer
-from utils.jwt import jwt_auth_required
 from utils import messages
-from crapi.shop.models import Order, Product, AppliedCoupon, Coupon
-from crapi.user.models import UserDetails
+from utils.helper import basic_auth
+from utils.jwt import jwt_auth_required
 from utils.logging import log_error
-from django.core.exceptions import ObjectDoesNotExist
-from rest_framework.pagination import LimitOffsetPagination
 
 
 class ProductView(APIView, LimitOffsetPagination):
@@ -105,7 +106,7 @@ class OrderControlView(APIView):
     """
     Order Controller View
     """
-
+    @jwt_auth_required
     def get(self, request, order_id=None, user=None):
         """
         order view for fetching  a particular order
@@ -120,8 +121,9 @@ class OrderControlView(APIView):
             message and corresponding status if error
         """
         order = Order.objects.get(id=order_id)
+        if user != order.user:
+            return Response({'message': messages.RESTRICTED}, status=status.HTTP_403_FORBIDDEN)
         order_serializer = OrderSerializer(order)
-        user = order.user
         # email user.email, number user.number
         payment = {}
         try:
@@ -386,11 +388,9 @@ class ApplyCouponView(APIView):
         with connection.cursor() as cursor:
             try:
                 cursor.execute(
-                    "SELECT coupon_code from applied_coupon WHERE user_id = "
-                    + str(user.id)
-                    + " AND coupon_code = '"
-                    + coupon_request_body["coupon_code"]
-                    + "'"
+                    "SELECT coupon_code FROM applied_coupon "
+                    "WHERE user_id = %s AND coupon_code = %s",
+                    [user.id, coupon_request_body["coupon_code"]],
                 )
                 row = cursor.fetchall()
             except Exception as e:
@@ -399,7 +399,7 @@ class ApplyCouponView(APIView):
                     {"message": e}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
 
-        if row and row != None:
+        if row:
             return Response(
                 {
                     "message": row[0][0] + " " + messages.COUPON_ALREADY_APPLIED,
@@ -408,7 +408,7 @@ class ApplyCouponView(APIView):
             )
 
         try:
-            coupon = Coupon.objects.using("mongodb").get(
+            Coupon.objects.using("mongodb").get(
                 coupon_code=coupon_request_body["coupon_code"]
             )
         except ObjectDoesNotExist as e:

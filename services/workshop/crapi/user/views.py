@@ -16,18 +16,16 @@
 contains all the views related to Merchant
 """
 import logging
-import requests
-from requests.exceptions import MissingSchema, InvalidURL
+
+from crapi.user.models import User, UserDetails
+from crapi.user.serializers import UserDetailsSerializer
+from crapi_site import settings
 from rest_framework import status
+from rest_framework.pagination import LimitOffsetPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from crapi.user.serializers import UserDetailsSerializer
-from crapi.user.models import User, UserDetails
-from crapi_site import settings
-from utils.jwt import jwt_auth_required
 from utils import messages
-from utils.logging import log_error
-from rest_framework.pagination import LimitOffsetPagination
+from utils.jwt import jwt_auth_required
 
 logger = logging.getLogger()
 
@@ -49,6 +47,20 @@ class AdminUserView(APIView, LimitOffsetPagination):
             user details and 200 status if no error
             message and corresponding status if error
         """
+        if user is None or user.role != User.ROLE_CHOICES.ADMIN:
+            return Response(
+                {"message": messages.RESTRICTED},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        limit = request.GET.get("limit", str(settings.DEFAULT_LIMIT))
+        offset = request.GET.get("offset", str(settings.DEFAULT_OFFSET))
+        if not limit.isdigit() or not offset.isdigit():
+            return Response(
+                {"message": messages.INVALID_LIMIT_OR_OFFSET},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        self.max_limit = settings.MAX_LIMIT
         # Sort by id
         userdetails = UserDetails.objects.all().order_by("id")
         if not userdetails:

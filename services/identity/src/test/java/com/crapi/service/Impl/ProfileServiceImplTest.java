@@ -40,7 +40,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.util.ReflectionTestUtils;
 
 @RunWith(MockitoJUnitRunner.class)
 public class ProfileServiceImplTest {
@@ -125,13 +124,35 @@ public class ProfileServiceImplTest {
     Assertions.assertNotSame(profileVideo, actualProfileVideo);
   }
 
+  @Test
+  public void getProfileVideoReturnsVideoOwnedByCurrentUser() {
+    User user = getDummyUser();
+    ProfileVideo profileVideo = getDummyProfileVideo();
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(user);
+    Mockito.when(profileVideoRepository.findByUser_id(user.getId())).thenReturn(profileVideo);
+
+    ProfileVideo response = profileService.getProfileVideo(profileVideo.getId(), getMockHttpRequest());
+
+    Assertions.assertSame(profileVideo, response);
+  }
+
+  @Test(expected = CRAPIExceptionHandler.class)
+  public void getProfileVideoDoesNotReturnAnotherVideoId() {
+    User user = getDummyUser();
+    ProfileVideo profileVideo = getDummyProfileVideo();
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(user);
+    Mockito.when(profileVideoRepository.findByUser_id(user.getId())).thenReturn(profileVideo);
+
+    profileService.getProfileVideo(profileVideo.getId() + 1, getMockHttpRequest());
+  }
+
   @Test(expected = CRAPIExceptionHandler.class)
   @DisplayName("uploadProfileVideoFailsDueToProfileObjectVideoNotFound")
   public void uploadProfileVideoWhenProfileVideoNotFound() {
     User user = getDummyUser();
     Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(user);
     Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(null);
-    profileService.updateProfileVideo(getDummyVideoForm(), getMockHttpRequest());
+    profileService.updateProfileVideo(1L, getDummyVideoForm(), getMockHttpRequest());
     Mockito.verify(profileVideoRepository, Mockito.times(0)).save(Mockito.any());
   }
 
@@ -145,7 +166,7 @@ public class ProfileServiceImplTest {
     Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(profileVideo);
     Mockito.when(profileVideoRepository.save(Mockito.any())).thenReturn(profileVideo);
     ProfileVideo profileVideoResponse =
-        profileService.updateProfileVideo(videoForm, getMockHttpRequest());
+        profileService.updateProfileVideo(1L, videoForm, getMockHttpRequest());
     Mockito.verify(profileVideoRepository, Mockito.times(1)).save(Mockito.any());
     Assertions.assertEquals(profileVideo.getVideo_name(), profileVideoResponse.getVideo_name());
   }
@@ -161,9 +182,22 @@ public class ProfileServiceImplTest {
     Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(profileVideo);
     Mockito.when(profileVideoRepository.save(Mockito.any())).thenReturn(profileVideo);
     ProfileVideo profileVideoResponse =
-        profileService.updateProfileVideo(videoForm, getMockHttpRequest());
+        profileService.updateProfileVideo(1L, videoForm, getMockHttpRequest());
     Mockito.verify(profileVideoRepository, Mockito.times(1)).save(Mockito.any());
     Assertions.assertEquals(profileVideo.getVideo_name(), profileVideoResponse.getVideo_name());
+  }
+
+  @Test(expected = CRAPIExceptionHandler.class)
+  public void updateProfileVideoRejectsMismatchedPathId() {
+    User user = getDummyUser();
+    ProfileVideo profileVideo = getDummyProfileVideo();
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(user);
+    Mockito.when(profileVideoRepository.findByUser_id(user.getId())).thenReturn(profileVideo);
+
+    profileService.updateProfileVideo(
+        profileVideo.getId() + 1, getDummyVideoForm(), getMockHttpRequest());
+
+    Mockito.verify(profileVideoRepository, Mockito.never()).save(Mockito.any());
   }
 
   @Test(expected = CRAPIExceptionHandler.class)
@@ -175,7 +209,7 @@ public class ProfileServiceImplTest {
     Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(user);
     Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(null);
     ProfileVideo profileVideoResponse =
-        profileService.updateProfileVideo(videoForm, getMockHttpRequest());
+        profileService.updateProfileVideo(1L, videoForm, getMockHttpRequest());
     Mockito.verify(profileVideoRepository, Mockito.times(0)).save(Mockito.any());
   }
 
@@ -184,10 +218,8 @@ public class ProfileServiceImplTest {
   public void deleteProfileVideoSuccess() {
     VideoForm videoForm = getDummyVideoForm();
     ProfileVideo profileVideo = getDummyProfileVideo();
-    Mockito.when(profileVideoRepository.findById(Mockito.anyLong()))
-        .thenReturn(Optional.of(profileVideo));
-    // Mockito.when(profileVideoRepository.save(Mockito.any()))
-    //        .thenReturn(profileVideo);
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+    Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(profileVideo);
     CRAPIResponse crapiAPIResponse =
         profileService.deleteProfileVideo(videoForm.getId(), getMockHttpRequest());
     Mockito.verify(profileVideoRepository, Mockito.times(0)).save(Mockito.any());
@@ -200,23 +232,37 @@ public class ProfileServiceImplTest {
   public void deleteProfileAdminVideoSuccess() {
     VideoForm videoForm = getDummyVideoForm();
     ProfileVideo profileVideo = getDummyProfileVideo();
+    User admin = getDummyUser();
+    admin.setRole(ERole.ROLE_ADMIN);
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(admin);
     Mockito.when(profileVideoRepository.findById(Mockito.anyLong()))
         .thenReturn(Optional.of(profileVideo));
-    // Mockito.when(profileVideoRepository.save(Mockito.any())).thenReturn(profileVideo);
     CRAPIResponse crapiAPIResponse =
         profileService.deleteAdminProfileVideo(videoForm.getId(), getMockHttpRequest());
-    // Mockito.verify(profileVideoRepository, Mockito.times(0)).save(Mockito.any());
+    Mockito.verify(profileVideoRepository).delete(profileVideo);
     Assertions.assertEquals(HttpStatus.OK.value(), crapiAPIResponse.getStatus());
     Assertions.assertEquals(
         UserMessage.VIDEO_DELETED_SUCCESS_MESSAGE, crapiAPIResponse.getMessage());
+  }
+
+  @Test
+  public void deleteProfileAdminVideoDeniedForRegularUser() {
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+
+    CRAPIResponse response =
+        profileService.deleteAdminProfileVideo(1L, getMockHttpRequest());
+
+    Assertions.assertEquals(HttpStatus.FORBIDDEN.value(), response.getStatus());
+    Mockito.verify(profileVideoRepository, Mockito.never()).findById(Mockito.anyLong());
+    Mockito.verify(profileVideoRepository, Mockito.never()).delete(Mockito.any(ProfileVideo.class));
   }
 
   @Test(expected = CRAPIExceptionHandler.class)
   @DisplayName("deleteProfileVideoFailWithUserNotFound")
   public void deleteProfileVideoFailWithUserNotFoundThrowsException() {
     VideoForm videoForm = getDummyVideoForm();
-    Mockito.when(profileVideoRepository.findById(Mockito.anyLong()))
-        .thenReturn(Optional.ofNullable(null));
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+    Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(null);
     CRAPIResponse crapiAPIResponse =
         profileService.deleteProfileVideo(videoForm.getId(), getMockHttpRequest());
     Mockito.verify(profileVideoRepository, Mockito.times(0)).save(Mockito.any());
@@ -257,58 +303,60 @@ public class ProfileServiceImplTest {
     MockHttpServletRequest request = getMockHttpRequest();
     request.addHeader(
         HttpHeaders.HOST, "localhost:" + String.valueOf(System.getenv("SERVER_PORT")));
-    Mockito.when(profileVideoRepository.findById(videoId)).thenReturn(Optional.ofNullable(null));
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+    Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(null);
     CRAPIResponse crapiAPIResponse = profileService.convertVideo(videoId, request);
-    Assertions.assertEquals(UserMessage.ERROR_EXECUTING_STRING, crapiAPIResponse.getMessage());
-    Assertions.assertEquals(HttpStatus.INTERNAL_SERVER_ERROR.value(), crapiAPIResponse.getStatus());
+    Assertions.assertEquals(UserMessage.VIDEO_NOT_FOUND, crapiAPIResponse.getMessage());
+    Assertions.assertEquals(HttpStatus.NOT_FOUND.value(), crapiAPIResponse.getStatus());
   }
 
   @Test
-  @DisplayName("convertVideoSuccessWithConvertVideoBashCommandTriggered")
-  public void convertVideoSuccessWithConvertVideoBashCommandTriggered() {
-    ReflectionTestUtils.setField(profileService, "enable_shell_injection", false);
+  @DisplayName("convertVideoAcceptsSupportedParameters")
+  public void convertVideoAcceptsSupportedParameters() {
     ProfileVideo profileVideo = getDummyProfileVideo();
     profileVideo.setConversion_params("-v codec h264");
-    Long videoId = Long.valueOf(2);
+    Long videoId = profileVideo.getId();
     MockHttpServletRequest request = getMockHttpRequest();
     request.addHeader(
         HttpHeaders.HOST, "localhost:" + String.valueOf(System.getenv("SERVER_PORT")));
-    Mockito.when(profileVideoRepository.findById(videoId)).thenReturn(Optional.of(profileVideo));
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+    Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(profileVideo);
+    CRAPIResponse crapiAPIResponse = profileService.convertVideo(videoId, request);
+    Assertions.assertEquals(UserMessage.VIDEO_CONVERSION_ACCEPTED, crapiAPIResponse.getMessage());
+    Assertions.assertEquals(HttpStatus.OK.value(), crapiAPIResponse.getStatus());
+  }
+
+  @Test
+  @DisplayName("convertVideoRejectsUnsupportedParameters")
+  public void convertVideoRejectsUnsupportedParameters() {
+    ProfileVideo profileVideo = getDummyProfileVideo();
+    Long videoId = profileVideo.getId();
+    MockHttpServletRequest request = getMockHttpRequest();
+    request.addHeader(
+        HttpHeaders.HOST, "localhost:" + String.valueOf(System.getenv("SERVER_PORT")));
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+    Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(profileVideo);
     CRAPIResponse crapiAPIResponse = profileService.convertVideo(videoId, request);
     Assertions.assertEquals(
-        UserMessage.CONVERT_VIDEO_BASH_COMMAND_TRIGGERED, crapiAPIResponse.getMessage());
-    Assertions.assertEquals(HttpStatus.OK.value(), crapiAPIResponse.getStatus());
+        UserMessage.VIDEO_CONVERSION_UNSUPPORTED, crapiAPIResponse.getMessage());
+    Assertions.assertEquals(HttpStatus.BAD_REQUEST.value(), crapiAPIResponse.getStatus());
   }
 
   @Test
-  @DisplayName("convertVideoSuccessWithWonGame")
-  public void convertVideoSuccessWithWonGame() {
-    ReflectionTestUtils.setField(profileService, "enable_shell_injection", false);
-    ProfileVideo profileVideo = getDummyProfileVideo();
-    Long videoId = Long.valueOf(2);
-    MockHttpServletRequest request = getMockHttpRequest();
-    request.addHeader(
-        HttpHeaders.HOST, "localhost:" + String.valueOf(System.getenv("SERVER_PORT")));
-    Mockito.when(profileVideoRepository.findById(videoId)).thenReturn(Optional.of(profileVideo));
-    CRAPIResponse crapiAPIResponse = profileService.convertVideo(videoId, request);
-    Assertions.assertEquals(UserMessage.YOU_WON_THE_GAME, crapiAPIResponse.getMessage());
-    Assertions.assertEquals(HttpStatus.OK.value(), crapiAPIResponse.getStatus());
-  }
-
-  @Test
-  @DisplayName("convertVideoSuccessWithVideoConversion")
-  public void convertVideoSuccessWithVideoConversion() {
-    ReflectionTestUtils.setField(profileService, "enable_shell_injection", false);
+  @DisplayName("convertVideoRejectsShellSyntax")
+  public void convertVideoRejectsShellSyntax() {
     ProfileVideo profileVideo = getDummyProfileVideo();
     profileVideo.setConversion_params("-v codec h264 && ping 8.8.8.8");
-    Long videoId = Long.valueOf(2);
+    Long videoId = profileVideo.getId();
     MockHttpServletRequest request = getMockHttpRequest();
     request.addHeader(
         HttpHeaders.HOST, "localhost:" + String.valueOf(System.getenv("SERVER_PORT")));
-    Mockito.when(profileVideoRepository.findById(videoId)).thenReturn(Optional.of(profileVideo));
+    Mockito.when(userService.getUserFromToken(Mockito.any())).thenReturn(getDummyUser());
+    Mockito.when(profileVideoRepository.findByUser_id(Mockito.anyLong())).thenReturn(profileVideo);
     CRAPIResponse crapiAPIResponse = profileService.convertVideo(videoId, request);
-    Assertions.assertEquals(UserMessage.CONVERSION_VIDEO_OK, crapiAPIResponse.getMessage());
-    Assertions.assertEquals(HttpStatus.OK.value(), crapiAPIResponse.getStatus());
+    Assertions.assertEquals(
+        UserMessage.VIDEO_CONVERSION_UNSUPPORTED, crapiAPIResponse.getMessage());
+    Assertions.assertEquals(HttpStatus.BAD_REQUEST.value(), crapiAPIResponse.getStatus());
   }
 
   private VideoForm getDummyVideoForm() {

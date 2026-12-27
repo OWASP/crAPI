@@ -97,7 +97,7 @@ public class ProfileController {
       @PathVariable("video_id") Long videoId,
       @RequestBody VideoForm videoForm,
       HttpServletRequest request) {
-    ProfileVideo profileVideo = profileService.updateProfileVideo(videoForm, request);
+    ProfileVideo profileVideo = profileService.updateProfileVideo(videoId, videoForm, request);
     if (profileVideo != null) return ResponseEntity.status(HttpStatus.OK).body(profileVideo);
     else
       return ResponseEntity.status(HttpStatus.NO_CONTENT)
@@ -114,11 +114,7 @@ public class ProfileController {
   public ResponseEntity<?> deleteVideo(
       @PathVariable("video_id") Long videoId, HttpServletRequest request) {
     CRAPIResponse deleteProfileResponse = profileService.deleteProfileVideo(videoId, request);
-    if (deleteProfileResponse != null && deleteProfileResponse.getStatus() == 200) {
-      return ResponseEntity.status(HttpStatus.FORBIDDEN).body(deleteProfileResponse);
-    } else {
-      return ResponseEntity.status(HttpStatus.NOT_FOUND).body(deleteProfileResponse);
-    }
+    return ResponseEntity.status(deleteProfileResponse.getStatus()).body(deleteProfileResponse);
   }
 
   /**
@@ -130,10 +126,7 @@ public class ProfileController {
   public ResponseEntity<CRAPIResponse> deleteVideoBOLA(
       @PathVariable("video_id") Long videoId, HttpServletRequest request) {
     CRAPIResponse deleteProfileResponse = profileService.deleteAdminProfileVideo(videoId, request);
-    if (deleteProfileResponse != null && deleteProfileResponse.getStatus() == 200) {
-      return ResponseEntity.status(HttpStatus.OK).body(deleteProfileResponse);
-    }
-    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(deleteProfileResponse);
+    return ResponseEntity.status(deleteProfileResponse.getStatus()).body(deleteProfileResponse);
   }
 
   /**

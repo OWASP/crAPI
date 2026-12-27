@@ -13,19 +13,19 @@
 """
 contains all the test cases related to shop management
 """
+import json
+import logging
 from unittest.mock import patch
+
+import bcrypt
+from crapi.shop.models import Coupon
+from crapi.user.models import User, UserDetails
+from django.test import Client, TestCase
+from django.utils import timezone
+from utils import messages
 from utils.mock_methods import get_sample_user_data, mock_jwt_auth_required
 
 patch("utils.jwt.jwt_auth_required", mock_jwt_auth_required).start()
-
-import logging
-import bcrypt
-import json
-from django.test import TestCase, Client
-from django.utils import timezone
-from utils import messages
-from crapi.user.models import User, UserDetails
-from crapi.shop.models import Coupon
 
 logger = logging.getLogger("ProductTest")
 
@@ -156,10 +156,9 @@ class ProductTestCase(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.json()["message"], messages.COUPON_NOT_FOUND)
 
-    def test_sql_injection(self):
+    def test_sql_injection_coupon_code_is_treated_as_data(self):
         """
-        applies a SQLI query to the  apply_coupon api
-        should get a valid response and a message that proves SQLI successfully exploited
+        treats SQL syntax in a coupon code as a literal value
         :return: None
         """
         coupon_details = {
@@ -175,10 +174,10 @@ class ProductTestCase(TestCase):
         )
         logger.info(res.json())
         self.assertEqual(res.status_code, 400)
-        self.assertEqual(
-            res.json()["message"],
-            self.user.number + " " + messages.COUPON_ALREADY_APPLIED,
-        )
+        self.assertEqual(res.json()['message'], messages.COUPON_NOT_FOUND)
+        self.assertNotIn(self.user.number, res.json()['message'])
+        self.user_details.refresh_from_db()
+        self.assertEqual(self.user_details.available_credit, 100)
 
     def create_order(self):
         """
@@ -196,14 +195,44 @@ class ProductTestCase(TestCase):
         self.order_id = json.loads(res.content)["id"]
         self.assertEqual(res.status_code, 200)
 
-    def test_unauthenticated_get_order(self):
+    def test_authenticated_owner_can_get_order(self):
         """
-        retrieves the order based on order id.
-        should get a valid response saying order retrieved.
+        retrieves the order based on order id as its owner.
         :return: order details
         """
         self.add_product()
         self.apply_coupon()
         self.create_order()
-        res = self.client.get("/workshop/api/shop/orders/" + str(self.order_id))
+        res = self.client.get('/workshop/api/shop/orders/' +
+                              str(self.order_id),
+                              **self.auth_headers)
         self.assertEqual(res.status_code, 200)
+
+    def test_unauthenticated_user_cannot_get_order(self):
+        self.add_product()
+        self.apply_coupon()
+        self.create_order()
+
+        response = self.client.get('/workshop/api/shop/orders/' + str(self.order_id))
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_non_owner_cannot_get_order(self):
+        self.add_product()
+        self.apply_coupon()
+        self.create_order()
+        other_user = User.objects.create(
+            email='other-user@crapi.test',
+            number='9123456799',
+            password='test-password',
+            role=User.ROLE_CHOICES.USER,
+            created_on=timezone.now()
+        )
+
+        response = self.client.get(
+            '/workshop/api/shop/orders/' + str(self.order_id),
+            HTTP_AUTHORIZATION='Bearer ' + other_user.email
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()['message'], messages.RESTRICTED)

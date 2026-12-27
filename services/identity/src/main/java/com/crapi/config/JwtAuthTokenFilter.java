@@ -64,36 +64,47 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
 
     try {
-      ApiType apiType = getKeyType(request);
+      String authorization = request.getHeader("Authorization");
+      if (authorization != null) {
+        ApiType apiType = getKeyType(request);
+        if (apiType == ApiType.BASIC) {
+          handleBasicAuth(request, response);
+          if (response.isCommitted()) {
+            return;
+          }
+        } else {
+          String username = getUserFromToken(request);
+          if (username == null || username.equalsIgnoreCase(EStatus.INVALID.toString())) {
+            response.sendError(
+                HttpServletResponse.SC_UNAUTHORIZED, UserMessage.INVALID_CREDENTIALS);
+            return;
+          }
 
-      // Handle Basic Auth separately
-      if (apiType == ApiType.BASIC) {
-        handleBasicAuth(request, response);
-      } else {
-        // Handle JWT and API Key
-        String username = getUserFromToken(request);
-        if (username != null && !username.equalsIgnoreCase(EStatus.INVALID.toString())) {
           UserDetails userDetails = userDetailsService.loadUserByUsername(username);
           if (userDetails == null) {
             log.error("User not found");
             response.sendError(
                 HttpServletResponse.SC_UNAUTHORIZED, UserMessage.INVALID_CREDENTIALS);
+            return;
           }
-          if (userDetails.isAccountNonLocked()) {
-            UsernamePasswordAuthenticationToken authentication =
-                new UsernamePasswordAuthenticationToken(
-                    userDetails, null, userDetails.getAuthorities());
-            authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-          } else {
+          if (!userDetails.isAccountNonLocked()) {
             log.error(UserMessage.ACCOUNT_LOCKED_MESSAGE);
             response.sendError(
                 HttpServletResponse.SC_UNAUTHORIZED, UserMessage.ACCOUNT_LOCKED_MESSAGE);
+            return;
           }
+
+          UsernamePasswordAuthenticationToken authentication =
+              new UsernamePasswordAuthenticationToken(
+                  userDetails, null, userDetails.getAuthorities());
+          authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+          SecurityContextHolder.getContext().setAuthentication(authentication);
         }
       }
     } catch (Exception e) {
-      log.error("Can NOT set user authentication -> Message:%d", e);
+      log.warn("Authentication token rejected", e);
+      response.sendError(HttpServletResponse.SC_UNAUTHORIZED, UserMessage.INVALID_CREDENTIALS);
+      return;
     }
 
     filterChain.doFilter(request, response);
@@ -173,9 +184,9 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
    */
   public String getToken(HttpServletRequest request) {
     String authHeader = request.getHeader("Authorization");
-
-    // checking token is there or not
-    if (authHeader != null && authHeader.length() > 7) {
+    if (authHeader != null
+        && (authHeader.startsWith("Bearer ") || authHeader.startsWith("ApiKey "))
+        && authHeader.length() > 7) {
       return authHeader.substring(7);
     }
     return null;
@@ -206,20 +217,16 @@ public class JwtAuthTokenFilter extends OncePerRequestFilter {
   public String getUserFromToken(HttpServletRequest request) throws ParseException {
     ApiType apiType = getKeyType(request);
     String token = getToken(request);
-    String username = null;
-    if (token != null) {
-      if (apiType == ApiType.APIKEY) {
-        log.debug("Token is api token");
-        username = tokenProvider.getUserNameFromJwtToken(token);
-      } else {
-        log.debug("Token is jwt token");
-        if (tokenProvider.validateJwtToken(token)) {
-          username = tokenProvider.getUserNameFromJwtToken(token);
-        }
-      }
-      // checking username from token
-      if (username != null) return username;
+    if (token == null || apiType == ApiType.BASIC) {
+      return EStatus.INVALID.toString();
     }
-    return EStatus.INVALID.toString();
+
+    if (apiType == ApiType.APIKEY) {
+      return tokenProvider.getUserNameFromApiToken(token);
+    }
+    if (!tokenProvider.validateJwtToken(token)) {
+      return EStatus.INVALID.toString();
+    }
+    return tokenProvider.getUserNameFromJwtToken(token);
   }
 }

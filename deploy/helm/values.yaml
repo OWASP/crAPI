@@ -4,7 +4,6 @@
 
 jwtSecret: crapi
 enableLog4j: true
-enableShellInjection: true
 imagePullPolicy: Always
 apiGatewayServiceUrl: https://api.mypremiumdealership.com
 apiGatewayServiceInstall: true

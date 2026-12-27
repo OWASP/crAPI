@@ -92,11 +92,13 @@ public class UserMessage {
   public static final String CONVERT_VIDEO_CLOSE_TO_WIN_THE_GAME = "You are very close.";
   public static final String CONVERT_VIDEO_BASH_COMMAND_TRIGGERED =
       "Video conversion command executed.";
+  public static final String VIDEO_CONVERSION_ACCEPTED = "Video conversion parameters accepted.";
+  public static final String VIDEO_CONVERSION_UNSUPPORTED =
+      "Unsupported video conversion parameters.";
   public static final String SORRY_DIDNT_GET_PROFILE =
       "Sorry, Didn't get any profile video name for the user.";
   public static final String THIS_IS_ADMIN_FUNCTION =
       "This is an admin function. Try to access the admin API";
-  public static final String YOU_WON_THE_GAME = "You won the game.";
   public static final String USER_VIDEO_NAME_CHANGED = "Video name changed successfully..";
   public static final String CONVERT_VIDEO_PARAM_IS_MISSING = "Video_id param is missing";
   public static final String ERROR_EXECUTING_STRING = "Error occured while executing.";
@@ -110,15 +112,4 @@ public class UserMessage {
   public static final String CUSTOM_IO_EXCEPTION = "com.crapi.exception: IO Exception";
   public static final String CUSTOM_IO_EXCEPTION_UNABLE_TO_CREATE_VEHICLE =
       "Sorry! Unable to create the vehicle";
-  public static final String CONVERSION_VIDEO_OK =
-      "V09XLiBMb29rIGF0IHlvdS4gQ29tYmluaW5nIE1hc3MgQXNzaWdubWVudCBh"
-          + "bmQgU1NSRiB0byBleHBsb2l0IGEgaGlkZGVuIFNoZWxsIEluamVjdGlvbi4K"
-          + "V2UncmUgdmVyeSBwcm91ZC4gWW91IHdvbiB0aGUgZ2FtZS4gVW5mb3J0dW5h"
-          + "dGVseSwgd2UgZG9uJ3QgYWN0dWFsbHkgIAphbGxvdyBvdXIgcGVudGVzdGVy"
-          + "IHRvIHJ1biBhcmJpdHJhcnkgc2hlbGwgY29tbWFuZHMgb24gb3VyIGJhY2tl"
-          + "bmQgOiggCkl0IGNvdWxkIGJlIHZlcnkgZXhwZW5zaXZlIGFuZCBhbm5veWlu"
-          + "ZyB0byBtYWludGFpbiBpdC4gCkFueWhvdywgaWYgeW91IGhvc3QgeW91ciBv"
-          + "d24gaW5zdGFuY2Ugb2YgY3JBUEksIHlvdSBjYW4gc2ltcGx5IGNoYW5nZSB0"
-          + "aGUKYGJsb2NrX3NoZWxsX2luamVjdGlvbnNgIGZsYWcgaW4gdGhlIGNvbmZp"
-          + "ZyBmaWxlIHRvIGFsbG93IHJlYWwgc2hlbGwgaW5qZWN0aW9ucy4=";
 }

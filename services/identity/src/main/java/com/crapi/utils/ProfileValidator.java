@@ -14,33 +14,12 @@
 
 package com.crapi.utils;
 
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 @Slf4j
 public class ProfileValidator {
-
-  /**
-   * @param givenString
-   * @return boolean for check special character
-   */
-  public static boolean checkSpecialCharacter(String givenString) {
-    Pattern regex = Pattern.compile("[$&+,:;=\\\\?@#|/'<>.^*()%!-]");
-    if (regex.matcher(givenString).find()) return true;
-    else return false;
-  }
-
-  /**
-   * @param givenString
-   * @return boolean for check selected special character
-   */
-  public static boolean checkContains(String givenString) {
-    Pattern regex = Pattern.compile("[<>;&|]");
-    if (regex.matcher(givenString).find()) return true;
-    else return false;
-  }
 
   /**
    * @param file

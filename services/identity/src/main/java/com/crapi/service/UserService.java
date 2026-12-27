@@ -43,8 +43,6 @@ public interface UserService {
 
   User getUserFromToken(HttpServletRequest request);
 
-  User getUserFromTokenWithoutValidation(HttpServletRequest request);
-
   CRAPIResponse loginWithEmailToken(LoginWithEmailToken loginWithEmailToken);
 
   JwtResponse loginWithEmailTokenV2(LoginWithEmailToken loginWithEmailToken);

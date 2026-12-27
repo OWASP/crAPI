@@ -13,20 +13,20 @@
 """
 contains all the test cases related to mechanic
 """
-from django.utils import timezone
 from unittest.mock import patch
+
+from crapi.mechanic.models import Mechanic, ServiceComment, ServiceRequest, User
+from crapi.user.models import Vehicle, VehicleCompany, VehicleModel
+from django.test import Client, TestCase
+from django.utils import timezone
+from utils import messages
 from utils.mock_methods import (
     get_sample_mechanic_data,
-    mock_jwt_auth_required,
     get_sample_user_data,
+    mock_jwt_auth_required,
 )
-from crapi.mechanic.models import Mechanic, ServiceRequest, User, ServiceComment
-from crapi.user.models import Vehicle, VehicleCompany, VehicleModel
 
 patch("utils.jwt.jwt_auth_required", mock_jwt_auth_required).start()
-
-from django.test import TestCase, Client
-from utils import messages
 
 
 class MechanicSignUpTestCase(TestCase):
@@ -314,3 +314,67 @@ class MechanicServiceWorkFlowTestCase(TestCase):
         self.assertEqual(comments.status_code, 200)
         print(comments.json())
         self.assertEqual(len(comments.json()), comments_len + 1)
+
+
+class MechanicReportAuthorizationTestCase(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.owner = self.create_user('owner@crapi.test', User.ROLE_CHOICES.USER)
+        self.other_user = self.create_user('other@crapi.test', User.ROLE_CHOICES.USER)
+        self.mechanic_user = self.create_user('mechanic@crapi.test', User.ROLE_CHOICES.MECH)
+        self.admin = self.create_user('admin@crapi.test', User.ROLE_CHOICES.ADMIN)
+
+        company = VehicleCompany.objects.create(name='Test Company')
+        model = VehicleModel.objects.create(
+            fuel_type=1,
+            model='Test Model',
+            vehiclecompany=company
+        )
+        vehicle = Vehicle.objects.create(
+            vin='TESTVIN',
+            year=2024,
+            vehicle_model=model,
+            owner=self.owner,
+            status='ACTIVE'
+        )
+        mechanic = Mechanic.objects.create(
+            mechanic_code='TEST_MECHANIC',
+            user=self.mechanic_user
+        )
+        self.service_request = ServiceRequest.objects.create(
+            mechanic=mechanic,
+            vehicle=vehicle,
+            problem_details='Test service request',
+            created_on=timezone.now()
+        )
+
+    def create_user(self, email, role):
+        return User.objects.create(
+            email=email,
+            password='test-password',
+            created_on=timezone.now(),
+            role=role
+        )
+
+    def get_report(self, user):
+        return self.client.get(
+            '/workshop/api/mechanic/mechanic_report',
+            {'report_id': self.service_request.id},
+            HTTP_AUTHORIZATION='Bearer ' + user.email
+        )
+
+    def test_vehicle_owner_can_view_report(self):
+        response = self.get_report(self.owner)
+        self.assertEqual(response.status_code, 200)
+
+    def test_unrelated_user_cannot_view_report(self):
+        response = self.get_report(self.other_user)
+        self.assertEqual(response.status_code, 404)
+
+    def test_assigned_mechanic_can_view_report(self):
+        response = self.get_report(self.mechanic_user)
+        self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_view_report(self):
+        response = self.get_report(self.admin)
+        self.assertEqual(response.status_code, 200)

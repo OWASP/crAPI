@@ -32,7 +32,7 @@ public interface VehicleService {
 
   List<VehicleDetails> getVehicleDetails(HttpServletRequest request);
 
-  VehicleLocationResponse getVehicleLocation(UUID carId);
+  VehicleLocationResponse getVehicleLocation(UUID carId, HttpServletRequest request);
 
   CRAPIResponse checkVehicle(VehicleForm vehicleDetails, HttpServletRequest request);
 
