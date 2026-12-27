@@ -55,6 +55,7 @@ func (s *Server) AddNewPost(w http.ResponseWriter, r *http.Request) {
 	savedPost, err := models.SavePost(s.Client, post)
 	if err != nil {
 		responses.ERROR(w, http.StatusInternalServerError, err)
+		return
 	}
 
 	responses.JSON(w, http.StatusOK, savedPost)
@@ -71,6 +72,7 @@ func (s *Server) GetPostByID(w http.ResponseWriter, r *http.Request) {
 	GetPost, er := models.GetPostByID(s.Client, vars["postID"])
 	if er != nil {
 		responses.ERROR(w, http.StatusBadRequest, er)
+		return
 	}
 
 	responses.JSON(w, http.StatusOK, GetPost)
